@@ -1,5 +1,10 @@
 import "./styles.css";
-import { formatInventorySummary, parseInventory } from "./inventory.js";
+import {
+  formatInventorySummary,
+  mergeInventoryAvailability,
+  parseAvailabilityInventory,
+  parseInventory
+} from "./inventory.js";
 import { parseOrderWorkbook } from "./import-xlsx.js";
 import { createWorkbookBlob, safeOrderFilename } from "./export-xlsx.js";
 import {
@@ -164,7 +169,10 @@ function updateInventoryBadge() {
   badge.classList.add("is-ready");
   badge.innerHTML = `<span class="status-dot"></span><span>${state.inventory.length.toLocaleString("es-VE")} productos · ${escapeHtml(loadedAt)}</span>`;
   $("fileStatus").textContent = info.fileName || "Inventario guardado en este dispositivo";
-  $("fileDetail").textContent = `${state.inventory.length.toLocaleString("es-VE")} productos activos · Actualizado ${loadedAt}`;
+  const stockDetail = info.stockFileName
+    ? ` · Existencias: ${info.stockFileName}${info.stockLoadedAt ? ` (${inventoryDate(info.stockLoadedAt)})` : ""}`
+    : "";
+  $("fileDetail").textContent = `${state.inventory.length.toLocaleString("es-VE")} productos activos · Actualizado ${loadedAt}${stockDetail}`;
   syncControlStates();
 }
 
@@ -189,6 +197,20 @@ function matchingProducts() {
     return productSearchValues(product)
       .some((value) => normalizeSearchText(value).includes(query));
   });
+}
+
+function renderProductAvailability(product) {
+  if (!state.inventoryInfo?.stockFileName) return "";
+  if (!product.availability?.length) {
+    return '<small class="product-stock">Existencia: sin registro</small>';
+  }
+  const locations = product.availability
+    .map(({ locationName, available, existence }) => {
+      const quantity = existence === available ? existence : `${existence} (disp. ${available})`;
+      return `${escapeHtml(locationName)}: ${quantity}`;
+    })
+    .join(" · ");
+  return `<small class="product-stock">Existencia: ${locations}</small>`;
 }
 
 function renderProducts() {
@@ -217,7 +239,7 @@ function renderProducts() {
     return `
       <button class="product-row${selectedProduct?.code === product.code ? " is-selected" : ""}" type="button" data-code="${escapeHtml(product.code)}" aria-pressed="${selectedProduct?.code === product.code}">
         <span class="product-code">${escapeHtml(product.code)}</span>
-        <span class="product-description"><strong>${escapeHtml(product.fullDescription)}</strong><small>${escapeHtml(product.brand || "Sin marca")} · Dpto. ${escapeHtml(product.department || "—")}</small>${colors.length ? `<small class="product-colors">Colores: ${colors.map(({ code, color }) => `${escapeHtml(code)}: ${escapeHtml(color)}`).join(" · ")}</small>` : ""}</span>
+        <span class="product-description"><strong>${escapeHtml(product.fullDescription)}</strong><small>${escapeHtml(product.brand || "Sin marca")} · Dpto. ${escapeHtml(product.department || "—")}</small>${colors.length ? `<small class="product-colors">Colores: ${colors.map(({ code, color }) => `${escapeHtml(code)}: ${escapeHtml(color)}`).join(" · ")}</small>` : ""}${renderProductAvailability(product)}</span>
         <span class="product-price">${money(product.price)}<small>Precio 1</small></span>
       </button>`;
   }).join("");
@@ -353,11 +375,34 @@ function updateDraftField(field, value) {
   saveDraftSoon();
 }
 
-async function commitInventoryText(xmlText, fileName, fileSize, confirmReplacement) {
-  const result = parseInventory(xmlText);
-  const nextDraft = reconcileDraft(state.draft, result.products);
+async function commitInventoryData({
+  result = null,
+  fileName,
+  fileSize,
+  stockResult = null,
+  stockFileName = "",
+  stockFileSize = 0,
+  confirmReplacement = false
+}) {
+  const previousInfo = state.inventoryInfo || {};
+  let products = result ? result.products : state.inventory;
+  let stockSummary = null;
+  if (stockResult) {
+    stockSummary = mergeInventoryAvailability(products, stockResult);
+    products = stockSummary.products;
+  } else if (result && previousInfo.stockFileName) {
+    const previousAvailability = new Map(
+      state.inventory.map((product) => [product.code.toLocaleLowerCase("es"), product.availability || []])
+    );
+    products = products.map((product) => ({
+      ...product,
+      availability: previousAvailability.get(product.code.toLocaleLowerCase("es")) || []
+    }));
+  }
+
+  const nextDraft = reconcileDraft(state.draft, products);
   const missing = countMissingLines(nextDraft);
-  if (confirmReplacement && state.inventory.length) {
+  if (result && confirmReplacement && state.inventory.length) {
     const details = state.draft.lines.length
       ? missing
         ? `Se conservarán los ${state.draft.lines.length} productos del pedido. ${missing} no coinciden con el nuevo inventario y quedarán marcados para revisar antes de exportar.`
@@ -369,16 +414,29 @@ async function commitInventoryText(xmlText, fileName, fileSize, confirmReplaceme
     }
   }
 
+  const loadedAt = new Date().toISOString();
   const info = {
-    fileName,
-    loadedAt: new Date().toISOString(),
-    productCount: result.products.length,
-    totalRecords: result.totalRecords,
-    inactiveRecords: result.inactiveRecords,
-    skippedRecords: result.skippedRecords,
-    fileSize
+    ...previousInfo,
+    ...(result ? {
+      fileName,
+      loadedAt,
+      productCount: result.products.length,
+      totalRecords: result.totalRecords,
+      inactiveRecords: result.inactiveRecords,
+      skippedRecords: result.skippedRecords,
+      fileSize
+    } : {}),
+    ...(stockResult ? {
+      stockFileName,
+      stockLoadedAt: loadedAt,
+      stockProductCount: stockResult.productCount,
+      stockLocationCount: stockResult.locationCount,
+      stockMatchedProductCount: stockSummary.matchedProductCount,
+      stockUnmatchedProductCount: stockSummary.unmatchedStockProductCount,
+      stockFileSize
+    } : {})
   };
-  const nextState = { inventory: result.products, inventoryInfo: info, draft: nextDraft };
+  const nextState = { inventory: products, inventoryInfo: info, draft: nextDraft };
   const save = persistenceQueue.then(() => writeSavedState(stateSnapshot(nextState)));
   persistenceQueue = save.catch((error) => {
     showMessage(`El inventario no se reemplazó porque no se pudo guardar en este dispositivo: ${error.message || "error de almacenamiento"}.`, "error");
@@ -387,24 +445,54 @@ async function commitInventoryText(xmlText, fileName, fileSize, confirmReplaceme
   state.inventory = nextState.inventory;
   state.inventoryInfo = nextState.inventoryInfo;
   state.draft = nextState.draft;
-  setSelectedProduct(null);
-  visibleProducts = PAGE_SIZE;
-  $("searchInput").value = "";
-  $("departmentFilter").value = "";
-  renderDepartments();
+  if (result) {
+    setSelectedProduct(null);
+    visibleProducts = PAGE_SIZE;
+    $("searchInput").value = "";
+    $("departmentFilter").value = "";
+    renderDepartments();
+  } else if (selectedProduct) {
+    selectedProduct = state.inventory.find((product) => product.code === selectedProduct.code) || null;
+  }
   renderAll();
 
-  const summary = formatInventorySummary(result);
-  const note = result.inactiveRecords || result.skippedRecords ? ` ${summary}` : "";
-  showMessage(`Inventario actualizado: ${result.products.length.toLocaleString("es-VE")} productos activos. ${info.fileName} · ${inventoryDate(info.loadedAt)}.${note}`, "success");
-  showToast("Inventario guardado en este dispositivo.");
+  if (result) {
+    const summary = formatInventorySummary(result);
+    const note = result.inactiveRecords || result.skippedRecords ? ` ${summary}` : "";
+    showMessage(`Inventario de precios actualizado: ${result.products.length.toLocaleString("es-VE")} productos activos. ${info.fileName} · ${inventoryDate(info.loadedAt)}.${note}`, "success");
+  }
+  if (stockResult) {
+    showMessage(
+      `Existencias actualizadas: ${stockSummary.matchedProductCount.toLocaleString("es-VE")} productos relacionados en ${stockResult.locationCount} sucursales. ${stockFileName}${stockSummary.unmatchedStockProductCount ? ` · ${stockSummary.unmatchedStockProductCount} códigos de existencia no aparecen en el inventario de precios.` : ""}`,
+      "success"
+    );
+  }
+  showToast(stockResult
+    ? result
+      ? "Precios y existencias guardados en este dispositivo."
+      : "Existencias guardadas en este dispositivo."
+    : "Inventario guardado en este dispositivo.");
   return true;
 }
 
-async function stageInventory(file) {
-  if (!file) return;
+async function commitInventoryText(xmlText, fileName, fileSize, confirmReplacement) {
+  return commitInventoryData({
+    result: parseInventory(xmlText),
+    fileName,
+    fileSize,
+    confirmReplacement
+  });
+}
+
+async function stageInventory(files) {
+  const selectedFiles = Array.from(files || []);
+  if (!selectedFiles.length) return;
   clearMessage();
-  if (file.size > MAX_FILE_SIZE) {
+  if (selectedFiles.length > 2) {
+    showMessage("Selecciona como máximo dos archivos: el inventario con precios y el inventario con existencias.");
+    return;
+  }
+  if (selectedFiles.some((file) => file.size > MAX_FILE_SIZE)) {
     showMessage("El archivo supera el límite de 20 MB. Exporta el inventario nuevamente desde Stellar.");
     return;
   }
@@ -412,16 +500,38 @@ async function stageInventory(file) {
   clearTimeout(draftSaveTimer);
   let committed = false;
   setImportBusy(true);
-  $("fileStatus").textContent = "Leyendo y validando el inventario…";
-  $("fileDetail").textContent = "La versión anterior sigue disponible mientras se revisa el archivo.";
+  $("fileStatus").textContent = "Leyendo y validando los XML…";
+  $("fileDetail").textContent = "La versión anterior sigue disponible mientras se revisan los archivos.";
 
   try {
-    committed = await commitInventoryText(
-      await file.text(),
-      file.name,
-      file.size,
-      state.draft.lines.length > 0
-    );
+    const parsedFiles = await Promise.all(selectedFiles.map(async (file) => {
+      const xmlText = await file.text();
+      const isAvailabilityFile = /<\s*(?:[\w.-]+:)?Maproductos\b/i.test(xmlText);
+      return {
+        file,
+        kind: isAvailabilityFile ? "availability" : "prices",
+        result: isAvailabilityFile ? parseAvailabilityInventory(xmlText) : parseInventory(xmlText)
+      };
+    }));
+    const priceFiles = parsedFiles.filter(({ kind }) => kind === "prices");
+    const stockFiles = parsedFiles.filter(({ kind }) => kind === "availability");
+    if (priceFiles.length > 1 || stockFiles.length > 1) {
+      throw new Error("Selecciona un solo XML de precios y un solo XML de existencias.");
+    }
+    if (!priceFiles.length && !state.inventory.length) {
+      throw new Error("Carga también el inventario con precios para poder relacionar las existencias por código.");
+    }
+    const priceFile = priceFiles[0];
+    const stockFile = stockFiles[0];
+    committed = await commitInventoryData({
+      result: priceFile?.result || null,
+      fileName: priceFile?.file.name || state.inventoryInfo?.fileName,
+      fileSize: priceFile?.file.size || state.inventoryInfo?.fileSize,
+      stockResult: stockFile?.result || null,
+      stockFileName: stockFile?.file.name || "",
+      stockFileSize: stockFile?.file.size || 0,
+      confirmReplacement: Boolean(priceFile && state.draft.lines.length)
+    });
   } catch (error) {
     showMessage(error.message || "No se pudo leer el inventario. La versión anterior no cambió.");
   } finally {
@@ -613,9 +723,9 @@ function configureImportControls() {
   $("repoLoadButton").addEventListener("click", () => loadRepositoryInventory(false));
   $("dropZone").addEventListener("click", choose);
   input.addEventListener("change", () => {
-    const file = input.files?.[0];
+    const files = Array.from(input.files || []);
     input.value = "";
-    stageInventory(file);
+    stageInventory(files);
   });
   const dropZone = $("dropZone");
   for (const eventName of ["dragenter", "dragover"]) {
@@ -630,7 +740,7 @@ function configureImportControls() {
       dropZone.classList.remove("is-dragging");
     });
   }
-  dropZone.addEventListener("drop", (event) => stageInventory(event.dataTransfer?.files?.[0]));
+  dropZone.addEventListener("drop", (event) => stageInventory(event.dataTransfer?.files));
 }
 
 function configureOrderControls() {

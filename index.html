@@ -64,18 +64,18 @@
               </div>
               <div class="inventory-controls">
                 <button id="repoLoadButton" class="button button-primary panel-load-button repo-load-button" type="button"><span class="desktop-button-label">Actualizar desde repositorio</span><span class="mobile-button-label">Repositorio</span></button>
-                <button id="loadButton" class="button button-secondary panel-load-button" type="button"><span class="desktop-button-label">Archivo XML</span><span class="mobile-button-label">Archivo</span></button>
+                <button id="loadButton" class="button button-secondary panel-load-button" type="button"><span class="desktop-button-label">Archivos XML</span><span class="mobile-button-label">Archivo</span></button>
               </div>
-              <input id="xmlFile" class="visually-hidden" type="file" accept=".xml,.XML,text/xml,application/xml,application/octet-stream" aria-label="Seleccionar archivo de inventario XML">
+              <input id="xmlFile" class="visually-hidden" type="file" accept=".xml,.XML,text/xml,application/xml,application/octet-stream" aria-label="Seleccionar inventario XML de precios y existencias" multiple>
             </div>
 
             <button id="dropZone" class="import-card" type="button">
               <span class="import-icon" aria-hidden="true">↑</span>
               <span class="import-copy">
                 <strong id="fileStatus">Inventario central disponible</strong>
-                <small id="fileDetail">Pulsa «Repositorio» para cargarlo o elige tu propio XML.</small>
+                <small id="fileDetail">Elige el XML con precios y el de existencias a la vez, o carga solo el de precios.</small>
               </span>
-              <span class="import-action">Elegir archivo</span>
+              <span class="import-action">Elegir archivos</span>
             </button>
             <p class="repository-note">El inventario central se publica en un repositorio público y puede incluir costos y precios.</p>
 

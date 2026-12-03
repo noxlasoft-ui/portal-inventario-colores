@@ -62,7 +62,7 @@
       <p>Abre el enlace del portal con conexión a internet la primera vez. Elige cómo cargar el inventario:</p>
       <ul>
         <li><strong>Actualizar desde repositorio</strong> (en teléfono puede aparecer como <strong>Repositorio</strong>): carga la versión central más reciente.</li>
-        <li><strong>Archivo XML</strong> (en teléfono puede aparecer como <strong>Archivo</strong>): permite seleccionar un archivo de inventario que tengas guardado en el dispositivo.</li>
+        <li><strong>Archivos XML</strong> (en teléfono puede aparecer como <strong>Archivo</strong>): permite seleccionar el inventario con precios y el inventario con existencias a la vez. El portal relaciona los códigos y muestra las cantidades por sucursal. También puedes cargar el XML de existencias después del de precios.</li>
       </ul>
       <p>Espera a que termine la validación y aparezca el catálogo. Si el dispositivo ya tenía un inventario y se va a reemplazar, confirma solo si deseas usar la nueva versión. Un XML inválido no reemplaza el inventario que ya estaba guardado.</p>
       <div class="callout"><strong>Para mantenerlo simple:</strong> quien administra el inventario se encarga de actualizar y publicar <code>INVENTARIO.xml</code>. Quienes hacen pedidos solo abren el portal y pulsan <strong>Actualizar desde repositorio</strong> cuando quieran traer la versión nueva.</div>
@@ -89,7 +89,7 @@
         <li>Pulsa <strong>Actualizar desde repositorio</strong> para cargar el inventario central. También puedes pulsar <strong>Archivo XML</strong> y seleccionar un XML guardado en la computadora.</li>
         <li>Opcional: si el navegador ofrece la opción de instalar el sitio o crear un acceso directo, puedes usarla. También puedes guardar el enlace en Favoritos.</li>
       </ol>
-      <p>En una computadora, también puedes arrastrar un archivo XML al recuadro de carga del inventario. No abras el archivo fuente <code>index.html</code> directamente; usa el enlace web del portal.</p>
+      <p>En una computadora, también puedes arrastrar los dos XML al recuadro de carga del inventario. Los archivos que eliges desde tu dispositivo se guardan localmente y no se publican ni se envían al portal. No abras el archivo fuente <code>index.html</code> directamente; usa el enlace web del portal.</p>
       <div class="callout">El portal web funciona en teléfonos y computadoras. No hace falta instalar un programa de escritorio para preparar pedidos.</div>
       <h2 style="margin-top:30px">3. Buscar productos y armar un pedido</h2>
       <ol>
@@ -106,7 +106,7 @@
       <h2>4. Inventario actualizado y datos guardados</h2>
       <ul>
         <li>Después de que se publique un inventario nuevo, cada dispositivo debe pulsar <strong>Actualizar desde repositorio</strong> y confirmar el reemplazo si se solicita. Publicar el archivo no actualiza automáticamente los dispositivos que ya tenían inventario guardado.</li>
-        <li>El inventario válido y el borrador del pedido se guardan automáticamente en el perfil local del navegador o de la app de ese dispositivo.</li>
+        <li>Los inventarios de precios y existencias y el borrador del pedido se guardan automáticamente en el perfil local del navegador o de la app de ese dispositivo.</li>
         <li>Los pedidos y los inventarios importados localmente <strong>no se sincronizan</strong> entre teléfonos y computadoras. Descarga el Excel para conservar o compartir un pedido.</li>
         <li>La primera visita requiere conexión para cargar la aplicación y el inventario. Luego, la interfaz y los datos guardados pueden estar disponibles sin conexión, pero para obtener el XML central nuevo se necesita conexión.</li>
       </ul>

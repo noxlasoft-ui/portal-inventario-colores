@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatInventorySummary, parseInventory } from "../src/inventory.js";
+import {
+  formatInventorySummary,
+  mergeInventoryAvailability,
+  parseAvailabilityInventory,
+  parseInventory
+} from "../src/inventory.js";
 
 const inventoryXml = `<?xml version="1.0" encoding="UTF-8"?>
 <ReporteStellar>
@@ -45,4 +50,45 @@ test("rejects malformed, unrelated and unsafe XML without a usable inventory", (
 test("rejects unescaped ampersands and inventories without active products", () => {
   assert.throws(() => parseInventory("<ReporteStellar><Registro><CodigoDelProducto>A</CodigoDelProducto><Descripcion>Pan & leche</Descripcion><Activo>1</Activo></Registro></ReporteStellar>"), /sin escapar/);
   assert.throws(() => parseInventory("<ReporteStellar><Registro><CodigoDelProducto>A</CodigoDelProducto><Descripcion>Descontinuado</Descripcion><Activo>0</Activo></Registro></ReporteStellar>"), /No hay productos activos/);
+});
+
+test("parses stock by location and relates it to priced products by code", () => {
+  const stockXml = `<ReporteStellar>
+    <Registro><Codigo>10201</Codigo><Descripcion>ALMACEN SUCURSAL</Descripcion>
+      <Madepartamentos><Departamento>022</Departamento>
+        <Maproductos><Codigo_Producto>000001</Codigo_Producto><Producto>Artículo A</Producto><Disponibles>7</Disponibles><Existencia>8</Existencia><Pedido>2</Pedido><Comprometida>1</Comprometida></Maproductos>
+        <Maproductos><Codigo_Producto>EXTRA</Codigo_Producto><Producto>Sin precio</Producto><Disponibles>3</Disponibles><Existencia>3</Existencia></Maproductos>
+      </Madepartamentos>
+    </Registro>
+    <Registro><Codigo>10202</Codigo><Descripcion>PDV - SUC VALENCIA 2</Descripcion>
+      <Madepartamentos><Departamento>022</Departamento>
+        <Maproductos><Codigo_Producto>000001</Codigo_Producto><Producto>Artículo A</Producto><Disponibles>4</Disponibles><Existencia>4</Existencia></Maproductos>
+      </Madepartamentos>
+    </Registro>
+  </ReporteStellar>`;
+  const stock = parseAvailabilityInventory(stockXml);
+  const merged = mergeInventoryAvailability([
+    { code: "000001", fullDescription: "Artículo A", price: 10 },
+    { code: "000002", fullDescription: "Artículo B", price: 12 }
+  ], stock);
+
+  assert.equal(stock.locationCount, 2);
+  assert.equal(stock.productCount, 3);
+  assert.equal(merged.matchedProductCount, 1);
+  assert.equal(merged.unmatchedStockProductCount, 1);
+  assert.deepEqual(merged.products[0].availability.map(({ locationCode, available }) => [locationCode, available]), [
+    ["10201", 7],
+    ["10202", 4]
+  ]);
+  assert.equal(merged.products[0].availability[0].existence, 8);
+  assert.deepEqual(merged.products[1].availability, []);
+});
+
+test("validates stock XML structure and duplicate product codes within a location", () => {
+  const stockXml = (content) => `<ReporteStellar><Registro><Codigo>1</Codigo><Descripcion>Almacén</Descripcion><Madepartamentos><Maproductos>${content}</Maproductos></Madepartamentos></Registro></ReporteStellar>`;
+  const product = "<Codigo_Producto>A</Codigo_Producto><Disponibles>1</Disponibles>";
+  assert.throws(() => parseAvailabilityInventory(""), /vacío/);
+  assert.throws(() => parseAvailabilityInventory("<ReporteStellar><Registro>"), /incompleto/);
+  assert.throws(() => parseAvailabilityInventory("<!DOCTYPE x><ReporteStellar/>"), /DOCTYPE/);
+  assert.throws(() => parseAvailabilityInventory(stockXml(product + `</Maproductos><Maproductos>${product}`)), /repite el código A/);
 });

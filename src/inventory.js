@@ -223,6 +223,193 @@ export function parseInventory(xmlText) {
   };
 }
 
+export function parseAvailabilityInventory(xmlText) {
+  if (typeof xmlText !== "string" || !xmlText.trim()) {
+    throw new Error("El archivo de existencias XML está vacío.");
+  }
+  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xmlText)) {
+    throw new Error("Por seguridad, el XML no puede contener declaraciones DOCTYPE o ENTITY.");
+  }
+
+  const xml = xmlText.replace(/^\uFEFF/, "");
+  const stack = [];
+  const totals = {
+    locations: [],
+    locationCodes: new Set(),
+    productCount: 0,
+    skippedProducts: 0,
+    productCodesByLocation: new Set()
+  };
+  let location = null;
+  let locationDepth = -1;
+  let product = null;
+  let productDepth = -1;
+  let currentField = null;
+  let rootCount = 0;
+  let rootName = "";
+  let cursor = 0;
+
+  const closeElement = (name) => {
+    const current = stack.pop();
+    if (!current || current.name !== name) throw new Error("El XML tiene etiquetas sin pareja.");
+    if (currentField && currentField.name === name && stack.length === currentField.ownerDepth) {
+      currentField.target[currentField.name] = currentField.parts.join("");
+      currentField = null;
+    }
+    if (product && name === "maproductos" && stack.length === productDepth - 1) {
+      const code = (product.codigo_producto || "").trim();
+      if (!code) {
+        totals.skippedProducts += 1;
+      } else {
+        const codeKey = code.toLocaleLowerCase("es");
+        const locationKey = `${(location.fields.codigo || "").toLocaleLowerCase("es")}:${codeKey}`;
+        if (totals.productCodesByLocation.has(locationKey)) {
+          throw new Error(`El archivo de existencias repite el código ${code} en ${location.fields.descripcion || "una sucursal"}.`);
+        }
+        totals.productCodesByLocation.add(locationKey);
+        location.products.push({
+          code,
+          description: (product.producto || "").replace(/\s+/g, " ").trim(),
+          available: numberValue(product.disponibles || product.existencia || ""),
+          existence: numberValue(product.existencia || ""),
+          ordered: numberValue(product.pedido || ""),
+          committed: numberValue(product.comprometida || "")
+        });
+        totals.productCount += 1;
+      }
+      product = null;
+      productDepth = -1;
+      currentField = null;
+    }
+    if (location && name === "registro" && stack.length === locationDepth - 1) {
+      const code = (location.fields.codigo || "").trim();
+      const nameValue = (location.fields.descripcion || "").replace(/\s+/g, " ").trim();
+      if (!code || !nameValue) throw new Error("El archivo de existencias contiene una sucursal sin código o descripción.");
+      const codeKey = code.toLocaleLowerCase("es");
+      if (totals.locationCodes.has(codeKey)) {
+        throw new Error(`El archivo de existencias repite el código de sucursal ${code}.`);
+      }
+      totals.locationCodes.add(codeKey);
+      totals.locations.push({ code, name: nameValue, products: location.products });
+      location = null;
+      locationDepth = -1;
+      currentField = null;
+    }
+  };
+
+  while (cursor < xml.length) {
+    const opening = xml.indexOf("<", cursor);
+    const textEnd = opening === -1 ? xml.length : opening;
+    if (textEnd > cursor && currentField && stack.length > currentField.ownerDepth) {
+      currentField.parts.push(decodeXmlText(xml.slice(cursor, textEnd)));
+    }
+    if (opening === -1) {
+      cursor = xml.length;
+      break;
+    }
+
+    if (xml.startsWith("<!--", opening)) {
+      const end = xml.indexOf("-->", opening + 4);
+      if (end === -1) throw new Error("El XML contiene un comentario incompleto.");
+      cursor = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", opening)) {
+      const end = xml.indexOf("]]>", opening + 9);
+      if (end === -1) throw new Error("El XML contiene una sección CDATA incompleta.");
+      if (currentField && stack.length > currentField.ownerDepth) {
+        currentField.parts.push(xml.slice(opening + 9, end));
+      }
+      cursor = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<?", opening)) {
+      const end = xml.indexOf("?>", opening + 2);
+      if (end === -1) throw new Error("El XML contiene una instrucción incompleta.");
+      cursor = end + 2;
+      continue;
+    }
+    if (xml.startsWith("<!", opening)) throw new Error("El XML contiene una declaración no admitida.");
+
+    const end = findTagEnd(xml, opening);
+    const tag = parseTag(xml.slice(opening, end + 1));
+    if (tag.closing) {
+      closeElement(tag.name);
+    } else {
+      if (stack.length === 0) {
+        rootCount += 1;
+        if (rootCount > 1) throw new Error("El XML debe tener un solo elemento principal.");
+        rootName = tag.name;
+      }
+      if (!location && tag.name === "registro" && stack.length === 1) {
+        location = { fields: Object.create(null), products: [] };
+        locationDepth = stack.length + 1;
+      } else if (
+        location
+        && !product
+        && tag.name === "maproductos"
+        && stack.some((entry) => entry.name === "madepartamentos")
+      ) {
+        product = Object.create(null);
+        productDepth = stack.length + 1;
+        currentField = null;
+      } else if (product && stack.length === productDepth) {
+        currentField = { name: tag.name, target: product, ownerDepth: productDepth, parts: [] };
+      } else if (location && !product && stack.length === locationDepth && tag.name !== "madepartamentos") {
+        currentField = { name: tag.name, target: location.fields, ownerDepth: locationDepth, parts: [] };
+      }
+      stack.push({ name: tag.name });
+      if (tag.selfClosing) closeElement(tag.name);
+    }
+    cursor = end + 1;
+  }
+
+  if (stack.length || rootCount !== 1) throw new Error("El XML está incompleto o no tiene un elemento principal.");
+  if (rootName !== "reportestellar") throw new Error("El archivo no parece ser un inventario de existencias exportado desde Stellar.");
+  if (!totals.locations.length || !totals.productCount) {
+    throw new Error("No se encontraron existencias de productos en el XML.");
+  }
+  return {
+    locations: totals.locations,
+    locationCount: totals.locations.length,
+    productCount: totals.productCount,
+    skippedProducts: totals.skippedProducts
+  };
+}
+
+export function mergeInventoryAvailability(products, availabilityInventory) {
+  const availabilityByCode = new Map();
+  const productCodes = new Set(products.map((product) => product.code.toLocaleLowerCase("es")));
+  for (const location of availabilityInventory.locations) {
+    for (const entry of location.products) {
+      const key = entry.code.toLocaleLowerCase("es");
+      const availability = availabilityByCode.get(key) || [];
+      availability.push({
+        locationCode: location.code,
+        locationName: location.name,
+        available: entry.available,
+        existence: entry.existence,
+        ordered: entry.ordered,
+        committed: entry.committed
+      });
+      availabilityByCode.set(key, availability);
+    }
+  }
+  return {
+    products: products.map((product) => ({
+      ...product,
+      availability: availabilityByCode.get(product.code.toLocaleLowerCase("es")) || []
+    })),
+    matchedProductCount: products.reduce(
+      (count, product) => count + (availabilityByCode.has(product.code.toLocaleLowerCase("es")) ? 1 : 0),
+      0
+    ),
+    unmatchedStockProductCount: [...availabilityByCode.keys()]
+      .filter((code) => !productCodes.has(code))
+      .length
+  };
+}
+
 export function formatInventorySummary(result) {
   const notes = [];
   if (result.inactiveRecords) notes.push(`${result.inactiveRecords} inactivos`);
