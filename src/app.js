@@ -493,7 +493,7 @@ async function stageInventory(files) {
     return;
   }
   if (selectedFiles.some((file) => file.size > MAX_FILE_SIZE)) {
-    showMessage("El archivo supera el límite de 20 MB. Exporta el inventario nuevamente desde Stellar.");
+    showMessage("Alguno de los archivos supera el límite de 20 MB. Exporta nuevamente el inventario desde Stellar.");
     return;
   }
 
