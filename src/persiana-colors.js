@@ -4,14 +4,21 @@ const COLOR_GROUPS = {
     { code: "9026-2", color: "Blanco" },
     { code: "9026-5", color: "Gris claro" },
     { code: "9026-8", color: "Gris oscuro" },
-    { code: "MARRON", color: "Marron" }
+    { code: "MARRON", color: "Marron" },
+    { code: "100-2", color: "Arena" }
   ],
   BKFF_240: [
     { code: "9026-1", color: "Negro" },
     { code: "9026-2", color: "Blanco" },
     { code: "9026-5", color: "Gris claro" },
     { code: "9026-8", color: "Gris oscuro" },
-    { code: "MARRON", color: "Marron" }
+    { code: "MARRON", color: "Marron" },
+    { code: "100-2", color: "Arena" }
+  ],
+  RELOJ: [
+    { code: "GOLDEN", color: "GOLDEN" },
+    { code: "BLACK", color: "BLACK" },
+    { code: "SILVER", color: "SILVER" }
   ],
   BKL: [
     { code: "621", color: "Gris claro con verde" },
@@ -39,6 +46,7 @@ function productDescription(product) {
 
 export function getPersianaColors(product) {
   const description = productDescription(product);
+  if (/\bRELOJ(?:ES)?\b/.test(description)) return COLOR_GROUPS.RELOJ;
   if (!description.includes("PERSIANA")) return [];
 
   if (/\d+BKL\b/.test(description) || /\bBKL\b/.test(description)) return COLOR_GROUPS.BKL;
