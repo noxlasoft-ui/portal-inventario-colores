@@ -260,7 +260,7 @@ function updateOrderSummary(draft) {
   $("orderHint").textContent = missing
     ? "Hay productos que debes revisar antes de descargar."
     : missingColors
-      ? "Elige un color para cada persiana antes de descargar."
+      ? "Elige un color para cada producto que lo requiera antes de descargar."
       : "Los cambios se guardan automáticamente.";
   const notice = $("reconcileNotice");
   notice.hidden = !missing;
@@ -796,7 +796,7 @@ function configureOrderControls() {
     const colors = getPersianaColors(selectedProduct);
     const selectedColor = colors.find(({ code }) => code === $("persianaColorInput").value);
     if (colors.length && !selectedColor) {
-      showToast("Elige el color de la persiana antes de agregarla.");
+      showToast("Elige el color del producto antes de agregarlo.");
       $("persianaColorInput").focus();
       return;
     }
