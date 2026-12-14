@@ -23,6 +23,12 @@ const persianaProduct = {
   brand: "PERSIANA",
   price: 18
 };
+const watchProduct = {
+  code: "000004",
+  item: "RELOJ",
+  fullDescription: "RELOJ CON LUCES LED",
+  price: 8
+};
 
 test("adds and combines matching product lines without changing other units", () => {
   let draft = addLine(emptyDraft(), firstProduct, "2", "CJ");
@@ -98,4 +104,14 @@ test("preserves valid persiana colors on restore and inventory reconciliation", 
   const reconciled = reconcileDraft(draft, [updatedProduct]);
   assert.equal(reconciled.lines[0].color.color, "Gris claro");
   assert.equal(reconciled.lines[0].product.fullDescription, "100PZ PERSIANA ACTUALIZADA");
+});
+
+test("requires and preserves a selected color for watches", () => {
+  const draft = addLine(emptyDraft(), watchProduct, 2, "CJ", { code: "GOLDEN" });
+  assert.equal(draft.lines[0].color.color, "Golden");
+  assert.equal(isExportable(draft, [watchProduct]), true);
+  assert.equal(
+    updateLine(addLine(emptyDraft(), watchProduct, 1, "CJ"), 0, { colorCode: "BLACK" }).lines[0].color.code,
+    "BLACK"
+  );
 });

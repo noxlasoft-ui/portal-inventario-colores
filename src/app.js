@@ -8,9 +8,9 @@ import {
 import { parseOrderWorkbook } from "./import-xlsx.js";
 import { createWorkbookBlob, safeOrderFilename } from "./export-xlsx.js";
 import {
-  getPersianaColorByCode,
-  getPersianaColorFromDescription,
-  getPersianaColors,
+  getProductColorByCode,
+  getProductColorFromDescription,
+  getProductColors,
   productSearchValues
 } from "./persiana-colors.js";
 import {
@@ -125,7 +125,7 @@ function syncControlStates() {
   const hasInventory = state.inventory.length > 0;
   const canExport = isExportable(state.draft, state.inventory);
   const hasLines = state.draft.lines.length > 0;
-  const availableColors = getPersianaColors(selectedProduct);
+  const availableColors = getProductColors(selectedProduct);
   const selectedColor = availableColors.find(({ code }) => code === $("persianaColorInput").value);
 
   $("loadButton").disabled = isImporting;
@@ -216,6 +216,8 @@ function renderProductAvailability(product) {
 function renderProducts() {
   const filtered = matchingProducts();
   const shown = filtered.slice(0, visibleProducts);
+  const list = $("productList");
+  const scrollTop = list.scrollTop;
   $("resultCount").textContent = state.inventory.length
     ? `${filtered.length.toLocaleString("es-VE")} ${filtered.length === 1 ? "producto" : "productos"}`
     : "Primero carga el inventario";
@@ -225,17 +227,18 @@ function renderProducts() {
   $("clearSearch").hidden = !$("searchInput").value;
   $("showMoreButton").hidden = filtered.length <= shown.length;
 
-  const list = $("productList");
   if (!state.inventory.length) {
     list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">▦</span><strong>Tu catálogo aparecerá aquí</strong><span>Carga el inventario desde el repositorio o selecciona un archivo XML.</span></div>';
+    list.scrollTop = scrollTop;
     return;
   }
   if (!shown.length) {
     list.innerHTML = '<div class="empty-state"><span class="empty-icon" aria-hidden="true">⌕</span><strong>No encontramos productos</strong><span>Prueba con otro código, nombre o departamento.</span></div>';
+    list.scrollTop = scrollTop;
     return;
   }
   list.innerHTML = shown.map((product) => {
-    const colors = getPersianaColors(product);
+    const colors = getProductColors(product);
     return `
       <button class="product-row${selectedProduct?.code === product.code ? " is-selected" : ""}" type="button" data-code="${escapeHtml(product.code)}" aria-pressed="${selectedProduct?.code === product.code}">
         <span class="product-code">${escapeHtml(product.code)}</span>
@@ -243,6 +246,7 @@ function renderProducts() {
         <span class="product-price">${money(product.price)}<small>Precio 1</small></span>
       </button>`;
   }).join("");
+  list.scrollTop = scrollTop;
 }
 
 function updateOrderSummary(draft) {
@@ -260,7 +264,7 @@ function updateOrderSummary(draft) {
   $("orderHint").textContent = missing
     ? "Hay productos que debes revisar antes de descargar."
     : missingColors
-      ? "Elige un color para cada persiana antes de descargar."
+      ? "Elige un color para cada producto que lo requiera antes de descargar."
       : "Los cambios se guardan automáticamente.";
   const notice = $("reconcileNotice");
   notice.hidden = !missing;
@@ -279,7 +283,7 @@ function renderOrder() {
     return;
   }
   content.innerHTML = `<div class="request-lines">${draft.lines.map((line, index) => {
-    const colors = getPersianaColors(line.product);
+    const colors = getProductColors(line.product);
     return `
       <div class="order-line" data-order-line="${index}">
         <span class="order-line-product">
@@ -345,7 +349,7 @@ function renderAll() {
 function setSelectedProduct(product) {
   const sameProduct = selectedProduct?.code === product?.code;
   selectedProduct = product;
-  const colors = getPersianaColors(product);
+  const colors = getProductColors(product);
   const colorInput = $("persianaColorInput");
   colorInput.replaceChildren(new Option("Selecciona un color", ""));
   for (const { code, color } of colors) {
@@ -597,8 +601,8 @@ async function importOrderFile(file) {
         const code = importedLine.code.trim();
         const product = byCode.get(code.toLocaleLowerCase("es"));
         if (product) {
-          const color = getPersianaColorByCode(product, importedLine.colorCode) ||
-            getPersianaColorFromDescription(product, importedLine.description);
+          const color = getProductColorByCode(product, importedLine.colorCode) ||
+            getProductColorFromDescription(product, importedLine.description);
           nextDraft = addLine(nextDraft, product, importedLine.quantity, importedLine.unit, color);
         } else {
           const fullDescription = [importedLine.item, importedLine.description].filter(Boolean).join(" ").trim() || code;
@@ -669,7 +673,7 @@ function downloadOrder() {
     showToast(countMissingLines(state.draft)
       ? "Revisa los productos que ya no están en el inventario."
       : countMissingColorLines(state.draft)
-        ? "Elige un color para cada persiana antes de descargar."
+        ? "Elige un color para cada producto que lo requiera antes de descargar."
         : "Agrega al menos un producto al pedido.");
     return;
   }
@@ -776,6 +780,41 @@ function configureOrderControls() {
       renderProducts();
     }, 90);
   });
+  $("searchInput").addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    clearTimeout(searchTimer);
+    visibleProducts = PAGE_SIZE;
+    renderProducts();
+    const buttons = [...$("productList").querySelectorAll("[data-code]")];
+    if (!buttons.length) return;
+    event.preventDefault();
+    const selectedIndex = buttons.findIndex((button) => button.dataset.code === selectedProduct?.code);
+    const nextIndex = selectedIndex < 0
+      ? event.key === "ArrowDown" ? 0 : buttons.length - 1
+      : Math.max(0, Math.min(buttons.length - 1, selectedIndex + (event.key === "ArrowDown" ? 1 : -1)));
+    const product = state.inventory.find((item) => item.code === buttons[nextIndex].dataset.code);
+    if (product) {
+      setSelectedProduct(product);
+      $("productList").querySelector(`[data-code="${CSS.escape(product.code)}"]`)
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  });
+  $("productList").addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const current = event.target.closest("[data-code]");
+    if (!current) return;
+    const buttons = [...$("productList").querySelectorAll("[data-code]")];
+    const currentIndex = buttons.indexOf(current);
+    const nextIndex = Math.max(0, Math.min(buttons.length - 1, currentIndex + (event.key === "ArrowDown" ? 1 : -1)));
+    if (nextIndex === currentIndex) return;
+    event.preventDefault();
+    const product = state.inventory.find((item) => item.code === buttons[nextIndex].dataset.code);
+    if (product) {
+      setSelectedProduct(product);
+      $("productList").querySelector(`[data-code="${CSS.escape(product.code)}"]`)
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  });
   $("clearSearch").addEventListener("click", () => {
     clearTimeout(searchTimer);
     $("searchInput").value = "";
@@ -793,10 +832,10 @@ function configureOrderControls() {
   });
   const addSelected = () => {
     if (!selectedProduct) return;
-    const colors = getPersianaColors(selectedProduct);
+    const colors = getProductColors(selectedProduct);
     const selectedColor = colors.find(({ code }) => code === $("persianaColorInput").value);
     if (colors.length && !selectedColor) {
-      showToast("Elige el color de la persiana antes de agregarla.");
+      showToast("Elige un color antes de agregar este producto.");
       $("persianaColorInput").focus();
       return;
     }
@@ -827,10 +866,21 @@ function configureOrderControls() {
         : unit
           ? { unit: unit.value }
           : { colorCode: color.value };
-      saveDraft(updateLine(state.draft, index, changes));
+      const nextDraft = updateLine(state.draft, index, changes);
+      if (quantity) {
+        saveDraft(nextDraft, false);
+        updateOrderSummary(nextDraft);
+        syncControlStates();
+      } else {
+        saveDraft(nextDraft);
+      }
     } catch (error) {
       showToast(error.message);
-      renderOrder();
+      if (quantity && Number.isInteger(index) && state.draft.lines[index]) {
+        quantity.value = String(state.draft.lines[index].quantity);
+      } else {
+        renderOrder();
+      }
     }
   });
   $("requestContent").addEventListener("click", (event) => {

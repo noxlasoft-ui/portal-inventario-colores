@@ -1,4 +1,4 @@
-import { getPersianaColorByCode, getPersianaColors } from "./persiana-colors.js";
+import { getProductColorByCode, getProductColors } from "./persiana-colors.js";
 
 export const UNITS = ["CJ", "UND", "MT", "PAQ", "JGO"];
 
@@ -40,7 +40,7 @@ export function normalizeDraft(value) {
         },
         quantity,
         unit,
-        color: getPersianaColorByCode(product, line?.color?.code),
+        color: getProductColorByCode(product, line?.color?.code),
         missing: Boolean(line.missing)
       }];
     })
@@ -50,7 +50,7 @@ export function normalizeDraft(value) {
 export function addLine(draft, product, quantity, unit, color = null) {
   const amount = roundQuantity(quantity);
   const normalizedUnit = String(unit || "").trim().toUpperCase();
-  const selectedColor = color ? getPersianaColorByCode(product, color.code) : null;
+  const selectedColor = color ? getProductColorByCode(product, color.code) : null;
   if (!product || !String(product.code || "").trim()) {
     throw new Error("Selecciona un producto válido.");
   }
@@ -92,7 +92,7 @@ export function updateLine(draft, index, changes) {
     const unit = changes.unit === undefined ? line.unit : String(changes.unit).trim().toUpperCase();
     const color = changes.colorCode === undefined
       ? line.color
-      : getPersianaColorByCode(line.product, changes.colorCode);
+      : getProductColorByCode(line.product, changes.colorCode);
     if (!Number.isFinite(quantity) || quantity <= 0) {
       throw new Error("La cantidad debe ser mayor que cero.");
     }
@@ -127,7 +127,7 @@ export function reconcileDraft(draft, products) {
         return {
           ...line,
           product: current,
-          color: getPersianaColorByCode(current, line.color?.code),
+          color: getProductColorByCode(current, line.color?.code),
           missing: false
         };
       }
@@ -142,7 +142,7 @@ export function countMissingLines(draft) {
 
 export function countMissingColorLines(draft) {
   return draft.lines.filter((line) =>
-    !line.color && getPersianaColors(line.product).length > 0
+    !line.color && getProductColors(line.product).length > 0
   ).length;
 }
 

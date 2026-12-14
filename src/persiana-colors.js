@@ -4,14 +4,16 @@ const COLOR_GROUPS = {
     { code: "9026-2", color: "Blanco" },
     { code: "9026-5", color: "Gris claro" },
     { code: "9026-8", color: "Gris oscuro" },
-    { code: "MARRON", color: "Marron" }
+    { code: "MARRON", color: "Marron" },
+    { code: "100-2", color: "Arena" }
   ],
   BKFF_240: [
     { code: "9026-1", color: "Negro" },
     { code: "9026-2", color: "Blanco" },
     { code: "9026-5", color: "Gris claro" },
     { code: "9026-8", color: "Gris oscuro" },
-    { code: "MARRON", color: "Marron" }
+    { code: "MARRON", color: "Marron" },
+    { code: "100-2", color: "Arena" }
   ],
   BKL: [
     { code: "621", color: "Gris claro con verde" },
@@ -29,6 +31,12 @@ const COLOR_GROUPS = {
     { code: "MARRON VINOTINTO", color: "Marron vinotinto" }
   ]
 };
+
+const WATCH_COLORS = [
+  { code: "GOLDEN", color: "Golden" },
+  { code: "SILVER", color: "Silver" },
+  { code: "BLACK", color: "Black" }
+];
 
 function productDescription(product) {
   return [product?.item, product?.fullDescription, product?.brand]
@@ -54,8 +62,23 @@ export function getPersianaColors(product) {
   return [];
 }
 
+export function getProductColors(product) {
+  const description = productDescription(product);
+  if (/\bRELOJ(?:ES)?\b/.test(description)) return WATCH_COLORS;
+  return getPersianaColors(product);
+}
+
+export function getProductColorByCode(product, code) {
+  return getProductColors(product).find((color) => color.code === String(code ?? "")) || null;
+}
+
 export function getPersianaColorByCode(product, code) {
   return getPersianaColors(product).find((color) => color.code === String(code ?? "")) || null;
+}
+
+export function getProductColorFromDescription(product, description) {
+  const match = /\bCOLOR ELEGIDO:\s*(.+?)\s*·/i.exec(String(description ?? ""));
+  return getProductColorByCode(product, match?.[1]);
 }
 
 export function getPersianaColorFromDescription(product, description) {
@@ -64,7 +87,7 @@ export function getPersianaColorFromDescription(product, description) {
 }
 
 export function productSearchValues(product) {
-  const colors = getPersianaColors(product);
+  const colors = getProductColors(product);
   return [
     product?.code,
     product?.item,
